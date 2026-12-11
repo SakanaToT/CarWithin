@@ -376,6 +376,7 @@ final class DeclaredJPEGConnection {
     private let control: TailingSocket?
     private let datagramControl: NinebotUDPSocket?
     private let video: NinebotUDPSocket
+    private let tcpVideo: TailingSocket?
     private let rules: DeclaredJPEGProtocol
     private let packetizer: DeclaredJPEGProtocol.Packetizer
     private var nextHeartbeat = Double.infinity
@@ -394,6 +395,12 @@ final class DeclaredJPEGConnection {
         packetizer = try rules.packetizer()
         sequence = rules.initialSequence ?? 0
         let usesUDP = rules.udpControl == true
+        if !usesUDP {
+        tcpVideo = try TailingSocket.create()
+        try tcpVideo?.connect(localIP: local, remoteIP: target, port: videoPort, timeout: 2)
+    } else {
+        tcpVideo = nil
+    }
         control = usesUDP ? nil : try TailingSocket.create()
         datagramControl = usesUDP ? try NinebotUDPSocket(localIP: local, localPort: controlPort,
             remoteIP: target, remotePort: controlPort) : nil
@@ -445,7 +452,13 @@ final class DeclaredJPEGConnection {
         let copies = keyframe && rules.repeatKeyframe == true ? 2 : 1
         for _ in 0..<copies {
             try packetizer.send(frame, sequence: currentSequence, packetSequence: &packetSequence,
-                                timestamp: time, keyframe: keyframe) { try video.send($0, retryOnBackpressure: false) }
+                                timestamp: time, keyframe: keyframe) { data in
+                                if let tcpVideo = self.tcpVideo {
+                    try tcpVideo.write(data, timeout: 1.0)
+                } else {
+                    try self.video.send(data, retryOnBackpressure: false)
+                }
+            }
         }
     }
 
