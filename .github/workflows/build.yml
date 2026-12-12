@@ -7,18 +7,42 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15 # 使用 macos-15 解决排队问题
 
     steps:
     - name: Checkout Code
       uses: actions/checkout@v4
 
-    - name: Build and Archive
+    - name: Find and Build
       run: |
-        # 编译并导出未签名的 .app
+        echo "正在寻找 Xcode 工程文件..."
+        
+        # 自动查找 .xcworkspace 或 .xcodeproj
+        WORKSPACE_PATH=$(find . -name "*.xcworkspace" -type d | head -n 1)
+        PROJECT_PATH=$(find . -name "*.xcodeproj" -type d | head -n 1)
+        
+        if [ -n "$WORKSPACE_PATH" ]; then
+          echo "找到 Workspace: $WORKSPACE_PATH"
+          PROJECT_FLAG="-workspace $WORKSPACE_PATH"
+        elif [ -n "$PROJECT_PATH" ]; then
+          echo "找到 Project: $PROJECT_PATH"
+          PROJECT_FLAG="-project $PROJECT_PATH"
+        else
+          echo "❌ 找不到任何 Xcode 工程文件！"
+          exit 1
+        fi
+        
+        # 获取 Scheme (通常和工程名一致)
+        SCHEME_NAME=$(basename "$WORKSPACE_PATH" .xcworkspace 2>/dev/null)
+        if [ -z "$SCHEME_NAME" ]; then
+          SCHEME_NAME=$(basename "$PROJECT_PATH" .xcodeproj 2>/dev/null)
+        fi
+        echo "使用 Scheme: $SCHEME_NAME"
+        
+        # 开始编译
         xcodebuild archive \
-          -project CarWithin.xcodeproj \
-          -scheme CarWithin \
+          $PROJECT_FLAG \
+          -scheme "$SCHEME_NAME" \
           -configuration Release \
           -sdk iphoneos \
           -archivePath $PWD/build/CarWithin.xcarchive \
